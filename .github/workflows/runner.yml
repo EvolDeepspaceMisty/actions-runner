@@ -1,0 +1,94 @@
+name: Isolated Pipeline Runner
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      run_stage1:
+        description: "Run stage 1"
+        type: boolean
+        required: false
+        default: true
+      run_stage2:
+        description: "Run stage 2"
+        type: boolean
+        required: false
+        default: true
+      run_stage3:
+        description: "Run stage 3"
+        type: boolean
+        required: false
+        default: true
+      force_full_rebuild:
+        description: "Pass force_full_rebuild=true to target workflows"
+        type: boolean
+        required: false
+        default: false
+      report_failure_to_target:
+        description: "On failure, post diagnostic log to target private repository issue"
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: isolated-pipeline-runner
+  cancel-in-progress: false
+
+jobs:
+  stage1:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_stage1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/run-isolated
+        with:
+          stage_name: stage1
+          runner_pat: ${{ secrets.RUNNER_PAT }}
+          target_repo: ${{ secrets.TARGET_STAGE1_REPO }}
+          target_workflow: ${{ secrets.TARGET_STAGE1_WORKFLOW }}
+          target_ref: ${{ secrets.TARGET_REF }}
+          extra_http_proxy: ${{ secrets.HTTP_PROXY }}
+          force_rebuild: ${{ github.event_name == 'workflow_dispatch' && inputs.force_full_rebuild && 'true' || 'false' }}
+          report_failure: ${{ github.event_name != 'workflow_dispatch' || inputs.report_failure_to_target }}
+
+  stage2:
+    needs: [stage1]
+    if: ${{ !cancelled() && (needs.stage1.result == 'success' || needs.stage1.result == 'skipped') && (github.event_name != 'workflow_dispatch' || inputs.run_stage2) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/run-isolated
+        with:
+          stage_name: stage2
+          runner_pat: ${{ secrets.RUNNER_PAT }}
+          target_repo: ${{ secrets.TARGET_STAGE2_REPO }}
+          target_workflow: ${{ secrets.TARGET_STAGE2_WORKFLOW }}
+          target_ref: ${{ secrets.TARGET_REF }}
+          extra_http_proxy: ${{ secrets.HTTP_PROXY }}
+          force_rebuild: ${{ github.event_name == 'workflow_dispatch' && inputs.force_full_rebuild && 'true' || 'false' }}
+          report_failure: ${{ github.event_name != 'workflow_dispatch' || inputs.report_failure_to_target }}
+
+  stage3:
+    needs: [stage1]
+    if: ${{ !cancelled() && (needs.stage1.result == 'success' || needs.stage1.result == 'skipped') && (github.event_name != 'workflow_dispatch' || inputs.run_stage3) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/run-isolated
+        with:
+          stage_name: stage3
+          runner_pat: ${{ secrets.RUNNER_PAT }}
+          target_repo: ${{ secrets.TARGET_STAGE3_REPO }}
+          target_workflow: ${{ secrets.TARGET_STAGE3_WORKFLOW }}
+          target_ref: ${{ secrets.TARGET_REF }}
+          extra_http_proxy: ${{ secrets.HTTP_PROXY }}
+          res_target_url: ${{ secrets.RES_TARGET_URL }}
+          res_target_token: ${{ secrets.RES_TARGET_TOKEN }}
+          res_target_org: ${{ secrets.RES_TARGET_ORG }}
+          res_target_user: ${{ secrets.RES_TARGET_USER }}
+          force_rebuild: ${{ github.event_name == 'workflow_dispatch' && inputs.force_full_rebuild && 'true' || 'false' }}
+          report_failure: ${{ github.event_name != 'workflow_dispatch' || inputs.report_failure_to_target }}
